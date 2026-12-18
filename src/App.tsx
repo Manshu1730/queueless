@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowLeft, Bell, Building2, ChevronDown, CircleHelp, Clock3, LayoutDashboard, MapPin, Menu, Search, TicketCheck, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ArrowLeft, Bell, Building2, ChevronDown, CircleHelp, Clock3, LayoutDashboard, MapPin, Menu, Search, TicketCheck, X, Sparkles } from 'lucide-react';
 import { Brand } from './components/Brand';
 import { HomePage } from './components/HomePage';
 import { OverviewView } from './components/OverviewView';
@@ -7,57 +7,110 @@ import { QueueBrowser } from './components/QueueBrowser';
 import { TokenTracker } from './components/TokenTracker';
 import { AdminConsole } from './components/AdminConsole';
 import { AnalyticsView } from './components/AnalyticsView';
+import { DemoMode } from './components/DemoMode';
+import { createJudgeDemoState } from './lib/judgeDemo';
+import { QrScannerModal } from './components/QrScannerModal';
 import { BookingModal } from './components/BookingModal';
 import { Toast, type ToastMessage } from './components/Toast';
 import { DEMO_STATE } from './data/demo';
-import { bookToken, cancelToken, callNext, completeToken, simulateDemoStep, toggleCounter } from './lib/queue';
+import { bookToken, cancelToken, callNext, completeToken, markApproaching, simulateDemoStep, skipToken, startService, toggleCounter } from './lib/queue';
 import { createQueueRepository } from './lib/repository';
 import type { QueueState } from './types';
 
-export type AppView = 'overview' | 'queues' | 'tokens' | 'analytics' | 'admin';
+export type AppView = 'overview' | 'queues' | 'tokens' | 'analytics' | 'admin' | 'demo';
 const navigation: { id: AppView; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'queues', label: 'Find a queue', icon: Search },
   { id: 'tokens', label: 'My tokens', icon: TicketCheck },
   { id: 'analytics', label: 'Analytics', icon: Activity },
   { id: 'admin', label: 'Admin console', icon: Building2 },
+  { id: 'demo', label: 'Live demo mode', icon: Sparkles },
 ];
 
 export default function App() {
   const repository = useMemo(() => createQueueRepository(), []);
   const [queue, setQueue] = useState<QueueState>(DEMO_STATE);
   const [ready, setReady] = useState(false);
+  const [authorized, setAuthorized] = useState(repository.mode === 'browser demo');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [persistenceError, setPersistenceError] = useState('');
   const [view, setView] = useState<AppView | 'home'>('home');
   const [bookingCounter, setBookingCounter] = useState<string | null | undefined>(undefined);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [clock, setClock] = useState(Date.now());
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [browserNotifications, setBrowserNotifications] = useState(() => localStorage.getItem('queueless-browser-notifications') === 'true');
+  const seenNotifications = useRef(new Set<string>());
+  const notificationHistoryReady = useRef(false);
+  const unreadCount = (queue.notifications ?? []).filter((item) => !item.readAt).length;
 
   useEffect(() => {
     let mounted = true;
-    void repository.load().then((saved) => { if (mounted) setQueue(saved); }).finally(() => { if (mounted) setReady(true); });
+    const load = async () => {
+      try {
+        const access = await repository.hasStaffAccess();
+        if (!access) { if (mounted) { setAuthorized(false); setReady(true); } return; }
+        const saved = await repository.load();
+        if (mounted) { setAuthorized(true); setQueue(saved); setPersistenceError(''); setReady(true); }
+      } catch (error) { if (mounted) { setAuthorized(repository.mode === 'browser demo'); setPersistenceError(error instanceof Error ? error.message : 'Queue storage could not be reached.'); setReady(true); } }
+    };
+    void load();
+    const unsubscribeAuth = repository.subscribeAuth(() => { setReady(false); void load(); });
     const unsubscribe = repository.subscribe(() => {
-      void repository.load().then((saved) => { if (mounted) setQueue(saved); });
+      if (mounted && authorized) void repository.load().then((saved) => { if (mounted) setQueue(saved); }).catch((error) => setPersistenceError(error instanceof Error ? error.message : 'Queue sync failed.'));
     });
-    const onExternalChange = () => { void repository.load().then((saved) => { if (mounted) setQueue(saved); }); };
+    const onExternalChange = () => { if (authorized) void repository.load().then((saved) => { if (mounted) setQueue(saved); }).catch((error) => setPersistenceError(error instanceof Error ? error.message : 'Queue sync failed.')); };
     window.addEventListener('queueless:remote-change', onExternalChange);
     const liveTimer = window.setInterval(() => setClock(Date.now()), 5_000);
     const serviceTimer = window.setInterval(() => {
-      setQueue((current) => simulateDemoStep(current));
+      setQueue((current) => current.demoMode ? current : simulateDemoStep(current));
     }, 45_000);
     return () => {
       mounted = false;
+      unsubscribeAuth();
       unsubscribe();
       window.removeEventListener('queueless:remote-change', onExternalChange);
       window.clearInterval(liveTimer);
       window.clearInterval(serviceTimer);
     };
-  }, [repository]);
+  }, [repository, authorized]);
 
   useEffect(() => {
-    if (ready) void repository.save(queue);
-  }, [queue, ready, repository]);
+    if (ready && authorized) void repository.save(queue).then(() => setPersistenceError('')).catch((error) => setPersistenceError(error instanceof Error ? error.message : 'Queue changes could not be saved.'));
+  }, [queue, ready, authorized, repository]);
+
+  const submitSignIn = useCallback(async (event: React.FormEvent) => {
+    event.preventDefault(); setAuthBusy(true); setAuthError('');
+    try { await repository.signIn(authEmail.trim(), authPassword); setAuthorized(true); setReady(false); const saved = await repository.load(); setQueue(saved); setPersistenceError(''); setReady(true); setAuthPassword(''); }
+    catch (error) { setAuthError(error instanceof Error ? error.message : 'Sign-in failed.'); }
+    finally { setAuthBusy(false); }
+  }, [repository, authEmail, authPassword]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const approaching = queue.tokens.find((token) => token.status === 'waiting' && token.origin === 'visitor' && queue.tokens.filter((other) => other.counterId === token.counterId && (other.status === 'waiting' || other.status === 'approaching') && other.createdAt < token.createdAt).length < 2);
+    if (approaching) setQueue((current) => markApproaching(current, approaching.id));
+  }, [queue, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const notifications = queue.notifications ?? [];
+    if (!notificationHistoryReady.current) {
+      notifications.forEach((item) => seenNotifications.current.add(item.id));
+      notificationHistoryReady.current = true;
+      return;
+    }
+    for (const item of notifications) {
+      if (seenNotifications.current.has(item.id)) continue;
+      seenNotifications.current.add(item.id);
+      if (browserNotifications && 'Notification' in window && Notification.permission === 'granted') new Notification(item.title, { body: item.detail, tag: item.id });
+    }
+  }, [queue.notifications, browserNotifications, ready]);
 
   const notify = useCallback((title: string, detail: string, tone: ToastMessage['tone'] = 'success', action?: ToastMessage['action']) => {
     setToast({ id: Date.now(), title, detail, tone, action });
@@ -76,6 +129,11 @@ export default function App() {
 
   const confirmBooking = useCallback((counterId: string, customerName: string) => {
     const next = bookToken(queue, { counterId, customerName });
+    if (next === queue) {
+      setBookingCounter(undefined);
+      notify('Booking not created', 'This visitor already has an active token for that counter, or the counter is paused.', 'info');
+      return;
+    }
     const bookedNumber = next.tokens.at(-1)?.number ?? '';
     setQueue(next);
     setBookingCounter(undefined);
@@ -101,6 +159,30 @@ export default function App() {
     setQueue((current) => cancelToken(current, tokenId));
     if (token) notify(`${token.number} cancelled`, 'The visitor has been removed from the active queue.', 'info');
   }, [queue.tokens, notify]);
+
+  const doScanResult = useCallback(async (value: string) => {
+    try {
+      const result = await repository.validateQr(queue, value);
+      if (result.valid) { setQueue(result.state); setScannerOpen(false); notify('QR checked in', result.message); }
+      else notify('QR validation failed', result.message, 'error');
+    } catch (error) { notify('QR validation unavailable', error instanceof Error ? error.message : 'Could not validate the token.', 'error'); }
+  }, [queue, repository, notify]);
+
+  const markNotificationsRead = useCallback(() => setQueue((current) => ({ ...current, revision: (current.revision ?? 0) + 1, updatedAt: new Date().toISOString(), notifications: (current.notifications ?? []).map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })) })), []);
+
+  const resetDemo = useCallback(() => setQueue((current) => ({ ...createJudgeDemoState(), revision: (current.revision ?? 0) + 1, updatedAt: new Date().toISOString() })), []);
+
+  const toggleBrowserNotifications = useCallback(async () => {
+    if (!('Notification' in window)) { notify('Browser notifications unavailable', 'Use the in-app notification centre for queue updates.', 'info'); return; }
+    if (browserNotifications) { setBrowserNotifications(false); localStorage.setItem('queueless-browser-notifications', 'false'); return; }
+    const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    const enabled = permission === 'granted';
+    setBrowserNotifications(enabled);
+    localStorage.setItem('queueless-browser-notifications', String(enabled));
+    notify(enabled ? 'Browser notifications enabled' : 'Browser notifications not enabled', enabled ? 'You’ll receive alerts for new queue events.' : 'Allow notifications in your browser settings to use this feature.', enabled ? 'success' : 'info');
+  }, [browserNotifications, notify]);
+
+  if (repository.mode === 'Supabase' && !authorized) return <div className="grid min-h-screen place-items-center bg-canvas p-4"><form onSubmit={submitSignIn} className="w-full max-w-[420px] rounded-3xl border border-slate-100 bg-white p-6 shadow-card sm:p-8"><Brand /><div className="mt-7 text-[10px] font-bold uppercase tracking-[.15em] text-brand-500">Supabase staff workspace</div><h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-ink">Sign in to manage queues</h1><p className="mt-2 text-xs leading-5 text-slate-500">Only authenticated users assigned in <code>queue_staff</code> can read or change the shared queue.</p><label htmlFor="staff-email" className="mt-5 block text-[11px] font-bold text-ink">Email</label><input id="staff-email" required type="email" autoComplete="username" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand-300" /><label htmlFor="staff-password" className="mt-4 block text-[11px] font-bold text-ink">Password</label><input id="staff-password" required type="password" autoComplete="current-password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-brand-300" />{authError && <div role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-[11px] text-rose-700">{authError}</div>}{persistenceError && <div role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-[11px] text-amber-800">{persistenceError}</div>}<button disabled={authBusy} className="mt-5 w-full rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white hover:bg-brand-600 disabled:opacity-60">{authBusy ? 'Signing in…' : 'Sign in'}</button><p className="mt-4 text-[10px] leading-5 text-slate-400">Create the user in Supabase Authentication, then grant staff access using the migration instructions in README.md. This app does not expose service-role keys.</p></form></div>;
 
   if (view === 'home') {
     return <>
@@ -138,23 +220,26 @@ export default function App() {
         <div className="flex items-center gap-3"><button className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Open menu" onClick={() => setMobileNavOpen(true)}><Menu size={20} /></button><div className="hidden items-center gap-2 text-xs text-slate-400 sm:flex"><span className="font-semibold text-slate-500">Workspace</span><span>/</span><span className="font-semibold text-ink">{navigation.find((item) => item.id === view)?.label}</span></div><button className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-slate-500 sm:hidden" onClick={() => setView('home')}><ArrowLeft size={15} /> QueueLess</button></div>
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="hidden items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700 sm:flex"><span className="h-1.5 w-1.5 animate-soft-pulse rounded-full bg-emerald-500" /> Live demo</div>
-          <button onClick={() => setNoticeOpen((current) => !current)} aria-label="Notifications" className="relative rounded-xl p-2 text-slate-500 transition hover:bg-slate-50 hover:text-ink"><Bell size={18} /><span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-white bg-brand-500" /></button>
+          <button onClick={() => setNoticeOpen((current) => !current)} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} className="relative rounded-xl p-2 text-slate-500 transition hover:bg-slate-50 hover:text-ink"><Bell size={18} />{unreadCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-brand-500 px-1 text-[8px] font-bold text-white">{unreadCount}</span>}</button>
           <div className="hidden h-7 w-px bg-slate-100 sm:block" />
           <button onClick={() => notify('QueueLess quick guide', 'Choose a location, select a service counter, and reserve a digital token. Track your place in My tokens.', 'info')} className="hidden items-center gap-2 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-50 sm:flex"><CircleHelp size={16} /> Help</button>
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e7eefe] text-[10px] font-bold text-brand-700">MC</div>
         </div>
-        {noticeOpen && <div className="absolute right-5 top-[60px] z-50 w-[290px] rounded-2xl border border-slate-100 bg-white p-4 shadow-soft"><div className="flex items-center justify-between"><span className="text-sm font-bold">Notifications</span><button onClick={() => setNoticeOpen(false)} className="text-slate-400 hover:text-slate-700"><X size={15} /></button></div><div className="mt-3 rounded-xl bg-brand-50/70 p-3"><div className="text-xs font-bold text-ink">Your demo workspace is live</div><p className="mt-1 text-xs leading-5 text-slate-500">Queue changes update across your dashboard and admin console.</p></div></div>}
+        {noticeOpen && <div className="absolute right-5 top-[60px] z-50 w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-slate-100 bg-white p-4 shadow-soft"><div className="flex items-center justify-between"><div><span className="text-sm font-bold">Notifications</span>{unreadCount > 0 && <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-[9px] font-bold text-brand-600">{unreadCount} unread</span>}</div><div className="flex items-center gap-3"><button onClick={markNotificationsRead} className="text-[9px] font-bold text-brand-600">Mark all read</button><button onClick={() => setNoticeOpen(false)} aria-label="Close notifications" className="text-slate-400 hover:text-slate-700"><X size={15} /></button></div></div><button onClick={() => void toggleBrowserNotifications()} className="mt-3 flex w-full items-center justify-between rounded-xl bg-brand-50/70 p-3 text-left"><span><span className="block text-xs font-bold text-ink">Browser alerts</span><span className="mt-1 block text-[10px] text-slate-500">{browserNotifications ? 'Enabled for new queue events' : 'Optional; uses browser permission'}</span></span><span className={`rounded-full px-2 py-1 text-[9px] font-bold ${browserNotifications ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-slate-500'}`}>{browserNotifications ? 'On' : 'Off'}</span></button><div className="mt-3 max-h-[300px] space-y-2 overflow-y-auto">{(queue.notifications ?? []).length ? (queue.notifications ?? []).map((item) => <div key={item.id} className={`rounded-xl p-3 ${item.readAt ? 'bg-slate-50' : 'bg-blue-50/70'}`}><div className="flex items-start gap-2"><span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.readAt ? 'bg-slate-300' : 'bg-brand-500'}`} /><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-ink">{item.title}</span><span className="mt-1 block text-[10px] leading-4 text-slate-500">{item.detail}</span><span className="mt-1 block text-[9px] text-slate-400">{new Date(item.createdAt).toLocaleString()}</span></span></div></div>) : <p className="py-5 text-center text-xs text-slate-400">No notifications yet. New queue events will appear here.</p>}</div></div>}
       </header>
 
       <main className="mx-auto max-w-[1510px] px-4 pb-10 pt-7 sm:px-7 sm:pt-8 lg:px-9">
+        {persistenceError && <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">Queue storage issue: {persistenceError} Changes may not be shared or saved.</div>}
         {view === 'overview' && <OverviewView queue={queue} clock={clock} onNavigate={openView} onBook={startBooking} />}
         {view === 'queues' && <QueueBrowser queue={queue} onBook={startBooking} />}
         {view === 'tokens' && <TokenTracker queue={queue} clock={clock} onCancel={doCancel} onFindQueues={() => openView('queues')} />}
         {view === 'analytics' && <AnalyticsView queue={queue} />}
-        {view === 'admin' && <AdminConsole queue={queue} onCallNext={doCallNext} onComplete={doComplete} onCancel={doCancel} onToggleCounter={(id) => setQueue((current) => toggleCounter(current, id))} notify={notify} />}
+        {view === 'demo' && <DemoMode queue={queue} onReset={resetDemo} onOpen={openView} />}
+        {view === 'admin' && <AdminConsole queue={queue} onCallNext={doCallNext} onComplete={doComplete} onCancel={doCancel} onSkip={(id) => setQueue((current) => skipToken(current, id))} onStart={(id) => setQueue((current) => startService(current, id))} onToggleCounter={(id) => setQueue((current) => toggleCounter(current, id))} onScan={() => setScannerOpen(true)} notify={notify} />}
       </main>
     </div>
     {bookingCounter !== undefined && <BookingModal queue={queue} defaultCounterId={bookingCounter} onClose={() => setBookingCounter(undefined)} onConfirm={confirmBooking} />}
+    {scannerOpen && <QrScannerModal queue={queue} onClose={() => setScannerOpen(false)} onValidated={doScanResult} />}
     {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
   </div>;
 }

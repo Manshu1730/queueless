@@ -16,12 +16,12 @@ export function CategoryMark({ category, size = 'md' }: { category: ServiceCateg
   return <span className={`inline-flex shrink-0 items-center justify-center ${sizeClass} ${look.tint}`}><Icon size={iconSize} /></span>;
 }
 
-export function StatusPill({ status, label }: { status: 'open' | 'paused' | 'busy' | 'waiting' | 'called' | 'completed' | 'cancelled' | 'neutral'; label?: string }) {
+export function StatusPill({ status, label }: { status: 'open' | 'paused' | 'busy' | 'waiting' | 'approaching' | 'called' | 'serving' | 'completed' | 'skipped' | 'cancelled' | 'neutral'; label?: string }) {
   const colors: Record<typeof status, string> = {
     open: 'bg-emerald-50 text-emerald-700', paused: 'bg-amber-50 text-amber-700', busy: 'bg-amber-50 text-amber-700',
-    waiting: 'bg-blue-50 text-blue-700', called: 'bg-violet-50 text-violet-700', completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-slate-100 text-slate-500', neutral: 'bg-slate-100 text-slate-600',
+    waiting: 'bg-blue-50 text-blue-700', approaching: 'bg-amber-50 text-amber-700', called: 'bg-violet-50 text-violet-700', serving: 'bg-violet-50 text-violet-700', completed: 'bg-emerald-50 text-emerald-700', skipped: 'bg-orange-50 text-orange-700', cancelled: 'bg-slate-100 text-slate-500', neutral: 'bg-slate-100 text-slate-600',
   };
-  const text = label ?? (status === 'open' ? 'Open now' : status === 'busy' ? 'Busy' : status.charAt(0).toUpperCase() + status.slice(1));
+  const text = label ?? (status === 'open' ? 'Open now' : status === 'busy' ? 'Busy' : status === 'approaching' ? 'Approaching' : status.charAt(0).toUpperCase() + status.slice(1));
   return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${colors[status]}`}><span className={`h-1.5 w-1.5 rounded-full ${status === 'open' ? 'animate-soft-pulse bg-emerald-500' : status === 'paused' || status === 'busy' ? 'bg-amber-500' : status === 'called' ? 'bg-violet-500' : 'bg-current opacity-60'}`} />{text}</span>;
 }
 
