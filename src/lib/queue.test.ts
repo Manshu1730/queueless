@@ -6,7 +6,7 @@ import { createJudgeDemoState } from './judgeDemo';
 
 const fresh = (): QueueState => JSON.parse(JSON.stringify(DEMO_STATE)) as QueueState;
 
-describe('QueueLess queue operations', () => {
+describe('QNova queue operations', () => {
   it('calculates a waiting visitor position and estimated wait from live queue state', () => {
     const state = fresh();
     expect(getQueuePosition(state, 'demo-h-139')).toBe(1);
@@ -67,7 +67,7 @@ describe('QueueLess queue operations', () => {
     expect(validateQrToken(expired, value).message).toMatch(/expired/i);
   });
 
-  it('resets the Northstar judge demo to H-141 at position five with four visitors ahead', () => {
+  it('resets the AIIMS Gorakhpur judge demo to H-141 at position five with four visitors ahead', () => {
     const judge = createJudgeDemoState();
     const token = judge.tokens.find((entry) => entry.number === 'H-141');
     expect(token).toBeDefined();
@@ -76,4 +76,17 @@ describe('QueueLess queue operations', () => {
     expect(getQueuePosition(judge, token!.id)).toBe(5);
     expect(getEstimatedWait(judge, 'ns-general', token!.id)).toBe(20);
   });
+
+  it('uses labeled Gorakhpur demo institutions and supports visitor booking at DDU', () => {
+    const state = fresh();
+    expect(state.locations.map((location) => location.name)).toEqual(expect.arrayContaining([
+      expect.stringContaining('AIIMS Gorakhpur'),
+      expect.stringContaining('Deen Dayal Upadhyaya Gorakhpur University'),
+      expect.stringContaining('Demo'),
+    ]));
+    const next = bookToken(state, { counterId: 'eu-admissions', customerName: 'Demo visitor' });
+    expect(next.tokens.at(-1)?.number).toMatch(/^U-/);
+    expect(next.counters.find((counter) => counter.id === 'eu-admissions')?.nextNumber).toBe(74);
+  });
+
 });

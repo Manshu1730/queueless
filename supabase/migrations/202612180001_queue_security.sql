@@ -3,9 +3,12 @@
 -- public customer API. Apply with a Supabase project owner/service role.
 create table if not exists public.queue_staff (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  role text not null default 'operator' check (role in ('operator', 'admin')),
+  role text not null default 'staff',
   created_at timestamptz not null default now()
 );
+alter table public.queue_staff drop constraint if exists queue_staff_role_check;
+update public.queue_staff set role = 'staff' where role = 'operator';
+alter table public.queue_staff add constraint queue_staff_role_check check (role in ('visitor', 'staff', 'admin'));
 alter table public.queue_staff enable row level security;
 drop policy if exists queue_staff_read_self on public.queue_staff;
 create policy queue_staff_read_self on public.queue_staff for select to authenticated using (user_id = auth.uid());
@@ -21,7 +24,7 @@ alter table public.queue_state add column if not exists revision integer not nul
 alter table public.queue_state enable row level security;
 drop policy if exists queue_state_staff_read on public.queue_state;
 create policy queue_state_staff_read on public.queue_state for select to authenticated
-  using (exists (select 1 from public.queue_staff s where s.user_id = auth.uid()));
+  using (exists (select 1 from public.queue_staff s where s.user_id = auth.uid() and s.role in ('staff', 'admin')));
 grant select on public.queue_state to authenticated;
 -- No direct insert/update/delete policy: mutations must use the atomic RPCs.
 revoke insert, update, delete on public.queue_state from anon, authenticated;
@@ -31,7 +34,7 @@ create or replace function public.queueless_save_demo_state(p_id text, p_payload
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare current_revision integer;
 begin
-  if auth.uid() is null or not exists (select 1 from public.queue_staff where user_id = auth.uid()) then
+  if auth.uid() is null or not exists (select 1 from public.queue_staff where user_id = auth.uid() and role in ('staff', 'admin')) then
     raise exception 'QueueLess staff access required' using errcode = '42501';
   end if;
   if p_id <> 'queueless-demo' or jsonb_typeof(p_payload) <> 'object' or jsonb_typeof(p_payload->'tokens') <> 'array' then
@@ -57,9 +60,9 @@ grant execute on function public.queueless_save_demo_state(text, jsonb, integer)
 
 create or replace function public.queueless_validate_qr(p_token_id text, p_proof text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
-declare q record; target jsonb; patched jsonb; token_status text; nonce text; expiry timestamptz; 
+declare q record; target jsonb; patched jsonb; token_status text; nonce text; expiry timestamptz;
 begin
-  if auth.uid() is null or not exists (select 1 from public.queue_staff where user_id = auth.uid()) then
+  if auth.uid() is null or not exists (select 1 from public.queue_staff where user_id = auth.uid() and role in ('staff', 'admin')) then
     raise exception 'QueueLess staff access required' using errcode = '42501';
   end if;
   select id, payload, revision into q from public.queue_state where id = 'queueless-demo' for update;

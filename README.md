@@ -1,6 +1,6 @@
-# QueueLess
+# QNova
 
-QueueLess lets visitors reserve queue tokens, track their position, and see service progress. Staff can call, skip, start, complete, and cancel tokens across multiple counters. The interface keeps the original React/Tailwind app and persists a demo queue locally by default.
+QNova lets visitors reserve queue tokens, track their position, and see service progress. Staff can call, skip, start, complete, and cancel tokens across multiple counters. The interface keeps the original React/Tailwind app and persists a demo queue locally by default.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ pnpm build
 ## Try the H-141 demo
 
 1. Open **Live demo mode** in the workspace navigation and choose **Reset demo**.
-2. Confirm H-141 is at Northstar Medical Center, General Consultation, position 5, with four people ahead and a 20-minute estimate.
+2. Confirm H-141 is at AIIMS Gorakhpur (Demo), General Consultation, position 5, with four people ahead and a 20-minute estimate.
 3. Open **Customer view** to inspect the QR pass and token state. Open **Admin console** to manage the queue.
 4. Use **Call next** and **Complete** in FIFO order to advance H-137 through H-140, then call H-141.
 5. Scan H-141’s QR or enter its QR payload in the scanner. Check-in is allowed only after the token has been called. Complete the service and inspect live analytics.
@@ -35,6 +35,10 @@ The local demo is stored in this browser's localStorage. A second tab in the sam
 Visitor bookings generate an opaque token reference and random proof. The QR is available in My tokens and can be downloaded as SVG. The staff scanner supports a camera when the browser allows camera access and a manual payload field. The demo rejects missing or incorrect proofs, expired passes, non-called tokens, and previously validated passes.
 
 In browser-demo mode, these checks run in the client and are suitable only for demonstrating the workflow. They do not protect a real queue from a modified browser. Supabase mode validates check-in in an atomic database function and requires a signed-in staff account.
+
+## Roles and permissions
+
+The browser demo provides Visitor, Staff, and Admin role simulations so judges can exercise distinct navigation and queue-operation affordances. This selector is only a UI demo and is not an authorization boundary. In configured Supabase mode, the `queue_staff` membership role is authoritative: `staff` and `admin` may access the shared queue snapshot and queue RPCs; `visitor` cannot read or mutate the shared snapshot. The current adapter does not implement independent visitor accounts, visitor-owned token isolation, or institution-level admin settings. Do not use it for customer personal data or claim production multi-role coverage until a customer-scoped backend is added and tested.
 
 ## Supabase setup
 

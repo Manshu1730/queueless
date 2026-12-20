@@ -1,8 +1,8 @@
-# QueueLess requirements
+# QNova requirements
 
 ## Product and preserved experience
 
-QueueLess helps visitors at hospitals, colleges, banks, and public offices understand queue delays and reserve digital tokens. Keep the existing landing page, overview dashboard, location search/filter, My tokens, admin console, analytics, responsive navigation, and blue-and-white brand style.
+QNova helps visitors at hospitals, colleges, banks, and public offices understand queue delays and reserve digital tokens. Keep the existing landing page, overview dashboard, location search/filter, My tokens, admin console, analytics, responsive navigation, and blue-and-white brand style.
 
 ## Queue operations
 
@@ -25,7 +25,7 @@ QueueLess helps visitors at hospitals, colleges, banks, and public offices under
 
 - Derive totals, active/completed counts, estimated waits, service durations, counter utilization, peak-hour arrivals, category mix, and charts from the current queue data.
 - Label the built-in dataset and estimates as demo/sample data.
-- Provide a dedicated resettable H-141 scenario: Northstar Medical Center, General Consultation, H-141 at position five, four ahead, about 20 minutes estimated wait, and a unique QR pass.
+- Provide a dedicated resettable H-141 scenario: AIIMS Gorakhpur (Demo), General Consultation, H-141 at position five, four ahead, about 20 minutes estimated wait, and a unique QR pass.
 - Customer, admin, QR scanner, and analytics views must act on the same state.
 
 ## Persistence, security and delivery limits

@@ -22,7 +22,7 @@ export function QrScannerModal({ queue, onClose, onValidated }: { queue: QueueSt
       const result = validateQrToken(queue, text);
       setFeedback({ valid: result.valid, message: result.message });
       if (result.valid) onValidated(text);
-    }, () => undefined).then(() => { if (mounted) setCameraMessage('Point the camera at a QueueLess QR pass.'); }).catch(() => { if (mounted) setCameraMessage('Camera unavailable or permission denied. Enter the token QR value below.'); });
+    }, () => undefined).then(() => { if (mounted) setCameraMessage('Point the camera at a QNova QR pass.'); }).catch(() => { if (mounted) setCameraMessage('Camera unavailable or permission denied. Enter the token QR value below.'); });
     return () => { mounted = false; if (instance.isScanning) void instance.stop().catch(() => undefined); };
   }, [queue, onValidated]);
 

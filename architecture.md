@@ -1,8 +1,8 @@
-# QueueLess — Architecture & Design
+# QNova — Architecture & Design
 
 ## Product architecture
 
-QueueLess is a React single-page app for browsing service locations, reserving a token, tracking its position, operating counters, and reviewing queue analytics. The default mode is an interactive browser demo backed by localStorage. The app preserves its existing landing page, overview, location browser, token dashboard, admin console, and analytics.
+QNova is a React single-page app for browsing service locations, reserving a token, tracking its position, operating counters, and reviewing queue analytics. The default mode is an interactive browser demo backed by localStorage. The app preserves its existing landing page, overview, location browser, token dashboard, admin console, and analytics.
 
 Queue logic stays in `src/lib/queue.ts`. The App shell owns shared state and passes data plus actions to the views. The repository boundary selects localStorage or the optional Supabase client. Local state changes are reflected in open tabs through the browser `storage` event. Supabase mode subscribes to `queue_state` through Realtime and writes through an optimistic-revision RPC. Conflict and persistence failures are surfaced in the workspace instead of silently switching to local mode.
 
@@ -14,7 +14,7 @@ Without Supabase settings, no queue data leaves the browser. Browser-demo QR val
 
 When both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set, the app requires Supabase email/password sign-in and a row in `queue_staff`. The migration in `supabase/migrations/` restricts the snapshot to staff, denies direct client writes, requires staff role for RPC calls, checks the expected revision under a row lock, validates QR proofs/status/expiry/reuse on the server, and publishes state changes for Realtime. A server-side service-role key is never included in the browser app.
 
-This is a single shared staff snapshot, not a multi-tenant production database. Staff can read the entire sample queue, including visitor names. Visitor-only accounts, tenant isolation, production customer data, audit retention policies, SMS/WhatsApp, and a customer-facing backend API are outside the implemented boundary. The Supabase path must be tested against a real, isolated Supabase project before it is used beyond a demo.
+This is a single shared staff/admin snapshot, not a multi-tenant production database. Visitor role switching exists only as an unsecured browser-demo UI simulation; Supabase visitors are denied access to the shared snapshot, and independent customer accounts/token ownership are not implemented. Staff can read the entire sample queue, including visitor names. Visitor-only accounts, tenant isolation, production customer data, audit retention policies, SMS/WhatsApp, and a customer-facing backend API are outside the implemented boundary. The Supabase path must be tested against a real, isolated Supabase project before it is used beyond a demo.
 
 The Webdev managed MySQL database is enabled for the broader project environment but is not used by this client-side app. The app stack remains React 19, TypeScript, Vite, Tailwind, Recharts, Supabase JS, `qrcode.react`, and `html5-qrcode`. The Vite server is declared in Webdev and listens on port 3000. Production container serving uses the existing project setup.
 
@@ -33,7 +33,7 @@ Bright operations cockpit: the confidence and information density of a premium B
 
 ### Color philosophy
 
-A warm near-white canvas and ink-blue typography support long sessions. QueueLess blue signals the main action; mint marks active service, amber signals a turn approaching, and coral marks cancellation or errors. Soft blue-gray borders create hierarchy without heavy shadows.
+A warm near-white canvas and ink-blue typography support long sessions. QNova blue signals the main action; mint marks active service, amber signals a turn approaching, and coral marks cancellation or errors. Soft blue-gray borders create hierarchy without heavy shadows.
 
 ### Layout paradigm
 
@@ -59,7 +59,7 @@ Use Manrope for display headings and DM Sans for interface text with system fall
 
 ### Brand essence
 
-QueueLess gives visitors visibility into service queues before they arrive. Personality: clear, reassuring, capable.
+QNova gives visitors visibility into service queues before they arrive. Personality: clear, reassuring, capable.
 
 ### Brand voice
 
@@ -67,8 +67,8 @@ Headlines and actions are direct, human, and time-aware. Status labels are factu
 
 ### Wordmark and logo
 
-A custom interlocking-lane Q mark sits before the two-weight QueueLess wordmark. Use the royal-blue loop on white with a small mint status dot.
+A custom interlocking-lane Q mark sits before the two-weight QNova wordmark. Use the royal-blue loop on white with a small mint status dot.
 
 ### Signature brand color
 
-QueueLess blue: `#315EF7`.
+QNova blue: `#315EF7`.

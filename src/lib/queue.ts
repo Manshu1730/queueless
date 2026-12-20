@@ -68,7 +68,7 @@ function baseUpdate(state: QueueState): QueueState {
 export function bookToken(state: QueueState, input: BookTokenInput): QueueState {
   const counter = state.counters.find((entry) => entry.id === input.counterId);
   if (!counter || counter.status === 'paused') return state;
-  const customerName = input.customerName.trim() || 'QueueLess visitor';
+  const customerName = input.customerName.trim() || 'QNova visitor';
   const duplicateActive = state.tokens.some((entry) => entry.origin === 'visitor' && entry.counterId === counter.id && entry.customerName.trim().toLocaleLowerCase() === customerName.toLocaleLowerCase() && isActiveToken(entry.status));
   if (duplicateActive) return state;
   const number = `${counter.prefix}-${String(counter.nextNumber).padStart(3, '0')}`;
@@ -145,7 +145,7 @@ export function markApproaching(state: QueueState, tokenId: string): QueueState 
 
 export function validateQrToken(state: QueueState, scannedValue: string): { valid: boolean; message: string; token?: QueueToken } {
   const match = scannedValue.trim().match(/^(?:queueless:\/\/token\/)?([a-f\d-]{36})(?:\?proof=([a-f\d-]{36}))?$/i);
-  if (!match) return { valid: false, message: 'This is not a valid QueueLess token QR.' };
+  if (!match) return { valid: false, message: 'This is not a valid QNova token QR.' };
   const token = state.tokens.find((entry) => entry.id === match[1]);
   if (!token) return { valid: false, message: 'Token not found. It may be expired or belong to another queue.' };
   if (!token.qrNonce) return { valid: false, message: 'This token does not have a verifiable QR pass.' };

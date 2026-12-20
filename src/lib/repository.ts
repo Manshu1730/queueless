@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { DEMO_STATE } from '../data/demo';
 import { validateAndStartQrToken } from './queue';
 import type { QueueState } from '../types';
+import type { QueueRole } from './permissions';
 
 const STORAGE_KEY = 'queueless-demo-state-v2';
 const REMOTE_ROW_ID = 'queueless-demo';
@@ -10,6 +11,7 @@ export interface QueueRepository {
   save(state: QueueState): Promise<void>;
   validateQr(state: QueueState, scannedValue: string): Promise<{ state: QueueState; valid: boolean; message: string }>;
   hasStaffAccess(): Promise<boolean>;
+  getRole(): Promise<QueueRole | null>;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   subscribeAuth(onChange: () => void): () => void;
@@ -24,13 +26,14 @@ export class LocalQueueRepository implements QueueRepository {
     try { const saved = localStorage.getItem(STORAGE_KEY); return saved ? JSON.parse(saved) as QueueState : cloneSeed(); } catch { return cloneSeed(); }
   }
   async save(state: QueueState): Promise<void> {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (error) { console.warn('Could not persist QueueLess demo state.', error); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (error) { console.warn('Could not persist QNova demo state.', error); }
   }
   async validateQr(state: QueueState, scannedValue: string) {
     const result = validateAndStartQrToken(state, scannedValue);
     return { state: result.state, valid: result.valid, message: result.message };
   }
   async hasStaffAccess() { return true; }
+  async getRole(): Promise<QueueRole> { return (localStorage.getItem('qnova-demo-role') as QueueRole | null) ?? 'visitor'; }
   async signIn(): Promise<void> { throw new Error('Sign-in is not used in browser demo mode.'); }
   async signOut(): Promise<void> { return; }
   subscribeAuth(): () => void { return () => undefined; }
@@ -45,16 +48,18 @@ class SupabaseQueueRepository implements QueueRepository {
   readonly mode = 'Supabase' as const;
   private currentRevision: number | undefined;
   constructor(private readonly client: SupabaseClient) {}
-  async hasStaffAccess(): Promise<boolean> {
+  async getRole(): Promise<QueueRole | null> {
     const { data: { user }, error } = await this.client.auth.getUser();
-    if (error || !user) return false;
-    const { data, error: roleError } = await this.client.from('queue_staff').select('user_id').eq('user_id', user.id).maybeSingle();
-    return !roleError && Boolean(data);
+    if (error || !user) return null;
+    const { data, error: roleError } = await this.client.from('queue_staff').select('role').eq('user_id', user.id).maybeSingle();
+    if (roleError || !data) return null;
+    return data.role === 'admin' ? 'admin' : data.role === 'staff' || data.role === 'operator' ? 'staff' : null;
   }
+  async hasStaffAccess(): Promise<boolean> { const role = await this.getRole(); return role === 'staff' || role === 'admin'; }
   async signIn(email: string, password: string): Promise<void> {
     const { error } = await this.client.auth.signInWithPassword({ email, password });
     if (error) throw new Error(error.message);
-    if (!(await this.hasStaffAccess())) { await this.client.auth.signOut(); throw new Error('This account is not assigned a QueueLess staff role.'); }
+    if (!(await this.hasStaffAccess())) { await this.client.auth.signOut(); throw new Error('This account is not assigned a QNova staff role.'); }
   }
   async signOut(): Promise<void> { const { error } = await this.client.auth.signOut(); if (error) throw new Error(error.message); }
   subscribeAuth(onChange: () => void): () => void {
@@ -66,7 +71,7 @@ class SupabaseQueueRepository implements QueueRepository {
     if (error) throw new Error('Could not load the shared queue. Check Supabase authentication, schema and staff role.');
     if (data?.payload) { this.currentRevision = Number(data.revision ?? data.payload.revision ?? 0); return data.payload as QueueState; }
     const { error: seedError } = await this.client.rpc('queueless_save_demo_state', { p_id: REMOTE_ROW_ID, p_payload: cloneSeed(), p_expected_revision: 0 });
-    if (seedError) throw new Error('Could not initialize the Supabase queue. Apply the QueueLess migration and confirm staff access.');
+    if (seedError) throw new Error('Could not initialize the Supabase queue. Apply the QNova migration and confirm staff access.');
     return this.load();
   }
   async save(state: QueueState): Promise<void> {
